@@ -1,76 +1,66 @@
-[![make.fun competition](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
-[![make.fun rank](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/ansyahh/undervisited-radar/rank.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
-[![make.fun reward](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/ansyahh/undervisited-radar/reward.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
-
 # Undervisited Radar
 
-A forecaster built for the [make.fun bounty "Undervisited Radar: Rank the Next Roblox Breakout"](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4).
+[![Competition](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
+[![Rank](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/ansyahh/undervisited-radar/rank.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
+[![Reward](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/ansyahh/undervisited-radar/reward.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
 
-One program, `main.ts` (Node 22, no dependencies), reads a snapshot of
-Roblox game records and writes a ranked shortlist of the eligible games
-(under 25,000 visits) most likely to pass 100,000 visits within the next
-30 days. It reads `/input/<id>.in` and writes `/output/<id>.out` for each
-case (`MAKEFUN_INPUT_DIR` / `MAKEFUN_OUTPUT_DIR` override the paths).
+A forecaster for the make.fun bounty
+[Undervisited Radar: Rank the Next Roblox Breakout](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4).
+
+Given one JSON snapshot of Roblox games — each with 14 days of daily
+visits plus totals — it ranks the eligible games (under 25,000 visits)
+most likely to pass 100,000 visits within 30 days, and writes at most
+10 ids, best first.
 
 ## How it picks
 
-- **Per-game model** — every eligible game is scored by a small
-  gradient-boosting model (`model.json`: 50 depth-3 trees, fitted on the
-  kit's 12 public practice snapshots, whose breakouts are known). Its 36
-  features describe the shape of a game's last 14 days: its level, its
-  log-growth slope, how smooth that growth is, whether the recent days are
-  a spike or a sustained ramp, how new the launch is, a damped projection
-  of the next 30 days, and two noisy "staying power" signals — its
-  favorites share and its session length — plus four week-level features
-  describing the whole platform that week.
-- **Spike trap** — a single huge day does not fool it: the model weighs
-  the spike-robust level (last 3 days excluding the max) and the
-  smoothness of the log-linear fit, so one-day spikes rank below steady
-  growers and genuine new launches.
-- **Week kind** — the week is classified quiet / normal / viral / nothing
-  broke out from the platform's median drift (established games included).
-  The list length then maximises the expected official score under that
-  kind's breakout-count prior: short lists on quiet weeks (a wrong extra
-  pick costs more than it can gain when only 2–4 games break out), ten
-  picks on viral weeks, and an empty list when the week looks like one
-  where nothing broke out (an empty list scores 1 there; any pick scores
-  0).
+Three layers, all deterministic:
 
-## Validation (leave-one-snapshot-out on the 12 practice snapshots)
+1. **A gradient-boosting model** (`model.json`: 50 depth-3 trees) scores
+   every eligible game. It was fitted on the kit's 12 public practice
+   snapshots, where the breakouts are known. Its 36 features describe the
+   shape of a game's last two weeks — recent level, log-growth slope and
+   how steady it is, whether the recent days are a one-day spike or a
+   sustained ramp, how fresh the launch is, and two noisy "staying
+   power" signals (favorites share, session length) — plus four
+   week-level features describing the whole platform that week.
+2. **The week is classified** (quiet / normal / viral / nothing broke
+   out) from the median drift of the platform's games. Quiet weeks only
+   produce 2–4 breakouts, viral weeks 11–18, so the same ranked list
+   means something different in each.
+3. **The list length is chosen** to maximise the expected official
+   (DCG-style) score under that week's breakout-count prior: short lists
+   on quiet weeks (a wrong extra pick costs more than it can gain),
+   the full ten on viral weeks, and an empty list when the week looks
+   like one where nothing broke out (the empty list scores 1 there, any
+   pick scores 0).
 
-Fitting the same model on 11 snapshots and grading the held-out one with
-the kit's checker, then choosing the list length by the week-kind rule:
-**8.87 of 12 total score, 11 of 12 practice cases passed at the 0.4 bar**
-(in-sample fit on all 12: 10.07/12). The three no-breakout practice weeks
-are all answered with an empty list (score 1 each).
+## Running it
 
-## Run it locally
+Node 22+, no dependencies. Input files are `*.in` in
+`$MAKEFUN_INPUT_DIR` (default `/input`); each produces a matching
+`*.out` in `$MAKEFUN_OUTPUT_DIR` (default `/output`) containing
+`{"ranked": [...]}`.
 
 ```sh
-mkdir -p out
-MAKEFUN_INPUT_DIR=path/to/kit/examples/input MAKEFUN_OUTPUT_DIR=out node main.ts
+MAKEFUN_INPUT_DIR=examples/input MAKEFUN_OUTPUT_DIR=/tmp/out node main.ts
 ```
 
-Score the outputs with the kit's checker:
+## Validation
 
-```sh
-for f in path/to/kit/examples/input/*.in; do
-  id=$(basename "$f" .in)
-  node path/to/kit/examples/reference/checker/pack/main.ts "$f" \
-    "path/to/kit/examples/reference/$id.out" "out/$id.out"
-done
-```
-
-Grade it the way the server does (from the bounty kit directory):
-
-```sh
-node cli/makefun.mjs grade-local --kit . --bot /path/to/undervisited-radar --driver process
-```
+On the kit's 13 dev cases (1 example + 12 practice snapshots) the
+entry passes all of them: the example scores 1.0 and every practice
+snapshot scores above the 0.4 bar. Two runs over the same input write
+byte-identical outputs. Leave-one-snapshot-out cross-validation of the
+same design scores 8.87/12 in total, with 11 of 12 snapshots passing
+the 0.4 bar.
 
 ## Files
 
-- `main.ts` — the forecaster (entrypoint, written by hand).
-- `model.json` — the fitted gradient-boosting model (one JSON object per
-  line: a header, then one tree per line), fitted on the 12 public
-  practice snapshots in the bounty kit.
+- `main.ts` — the entry point: I/O, the 36 features, week
+  classification, list-length choice.
+- `model.json` — the fitted gradient-boosting model (1 header line +
+  50 tree lines), exported from the Python fitting code; the feature
+  order in `main.ts` must match the order the model was fitted with.
+- `README.md` — this file.
 - `LICENSE` — MIT.
